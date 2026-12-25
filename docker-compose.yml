@@ -1,0 +1,18 @@
+services:
+  docker-updater:
+    build: .
+    container_name: docker-updater
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    environment:
+      - TZ=Asia/Shanghai
+      - UPDATER_DATA_DIR=/data
+      - DOCKER_HOST=unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+      # 可选：如果需要读取私有仓库登录凭据，取消下一行注释
+      # - /root/.docker/config.json:/root/.docker/config.json:ro
+    labels:
+      - "docker-updater.self=true"

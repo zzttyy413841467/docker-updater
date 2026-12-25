@@ -1,0 +1,19 @@
+[Unit]
+Description=Docker Image Updater & Container Manager
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/docker-updater
+Environment=PYTHONUNBUFFERED=1
+Environment=UPDATER_DATA_DIR=/root/docker-updater/data
+Environment=UPDATER_HOST=0.0.0.0
+Environment=UPDATER_PORT=8099
+ExecStart=/usr/bin/python3 /root/docker-updater/docker-updater serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

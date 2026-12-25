@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Docker 镜像更新管理器</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --bg-elev: #111827;
+    --bg-card: #161f33;
+    --bg-hover: #1e293b;
+    --border: #25324a;
+    --text: #e5edf8;
+    --text-muted: #8da0bd;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --emerald: #10b981;
+    --emerald-bg: rgba(16, 185, 129, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.14);
+    --rose: #f43f5e;
+    --rose-bg: rgba(244, 63, 94, 0.14);
+    --cyan: #06b6d4;
+    --cyan-bg: rgba(6, 182, 212, 0.14);
+    --slate-bg: rgba(148, 163, 184, 0.14);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 1.5; }
+  a { color: var(--primary); }
+  button, input, select, textarea { font-family: inherit; font-size: inherit; color: var(--text); }
+
+  .app { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+
+  /* Header */
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-icon { width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #06b6d4); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(59,130,246,0.35); }
+  .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.2px; }
+  .brand-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  /* Status dot */
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--text-muted); }
+  .dot.ok { background: var(--emerald); box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
+  .dot.err { background: var(--rose); box-shadow: 0 0 0 3px rgba(244,63,94,0.2); }
+  .dot.busy { background: var(--cyan); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+
+  /* Banner */
+  .banner { padding: 11px 16px; border-radius: var(--radius-sm); margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .banner.warn { background: var(--amber-bg); border: 1px solid rgba(245,158,11,0.35); color: #fcd34d; }
+  .banner.err { background: var(--rose-bg); border: 1px solid rgba(244,63,94,0.35); color: #fda4af; }
+  .banner.info { background: var(--cyan-bg); border: 1px solid rgba(6,182,212,0.35); color: #67e8f9; }
+  .hidden { display: none !important; }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-card); cursor: pointer; font-weight: 500; transition: all 0.15s ease; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: #36496b; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn-success { background: #059669; border-color: #059669; color: #fff; }
+  .btn-success:hover:not(:disabled) { background: #047857; }
+  .btn-danger { background: transparent; border-color: rgba(244,63,94,0.45); color: #fda4af; }
+  .btn-danger:hover:not(:disabled) { background: var(--rose-bg); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+
+  /* Stats */
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .stat-label { font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
+  .stat-value { font-size: 24px; font-weight: 700; line-height: 1.1; }
+  .stat-sub { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+  .stat-value.emerald { color: #34d399; }
+  .stat-value.amber { color: #fbbf24; }
+  .stat-value.cyan { color: #22d3ee; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; overflow-x: auto; }
+  .tab { padding: 10px 16px; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; font-weight: 500; transition: all 0.15s; white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: #60a5fa; border-bottom-color: var(--primary); }
+
+  /* Toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-muted); cursor: pointer; font-size: 12px; transition: all 0.15s; }
+  .pill:hover { color: var(--text); }
+  .pill.active { background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.5); color: #93c5fd; }
+  .search-input { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 12px; min-width: 240px; outline: none; }
+  .search-input:focus { border-color: var(--primary); }
+
+  /* Panel / Table */
+  .panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 780px; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { background: rgba(11,17,32,0.55); font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255,255,255,0.02); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+  .cell-title { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .actions-cell { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .badge-emerald { background: var(--emerald-bg); color: #34d399; }
+  .badge-amber { background: var(--amber-bg); color: #fbbf24; }
+  .badge-rose { background: var(--rose-bg); color: #fb7185; }
+  .badge-cyan { background: var(--cyan-bg); color: #22d3ee; }
+  .badge-slate { background: var(--slate-bg); color: #cbd5e1; }
+
+  /* Toggle Switch */
+  .switch { position: relative; display: inline-block; width: 38px; height: 21px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background: #334155; border-radius: 999px; transition: 0.2s; }
+  .slider::before { content: ""; position: absolute; height: 15px; width: 15px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.2s; }
+  .switch input:checked + .slider { background: var(--emerald); }
+  .switch input:checked + .slider::before { transform: translateX(17px); }
+  .switch input:disabled + .slider { opacity: 0.45; cursor: not-allowed; }
+
+  /* Forms */
+  .card-pad { padding: 18px 20px; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .form-section { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+  .form-section h3 { margin: 0 0 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+  .field input[type="text"], .field input[type="password"], .field input[type="number"], .field input[type="time"], .field select, .field textarea {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 11px; outline: none; width: 100%;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); }
+  .field-hint { font-size: 11px; color: var(--text-muted); }
+  .check-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(37,50,74,0.6); }
+  .check-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .check-row-text strong { display: block; font-size: 13px; }
+  .check-row-text span { font-size: 12px; color: var(--text-muted); }
+
+  /* Rule preview */
+  .rule-form { display: grid; grid-template-columns: 2fr 120px 120px 1.5fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 900px) { .rule-form { grid-template-columns: 1fr; } }
+  .preview-box { margin-top: 10px; padding: 10px 12px; background: var(--bg-elev); border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: 12px; color: var(--text-muted); }
+
+  /* Modal */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
+  .modal { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); width: 100%; max-width: 480px; box-shadow: var(--shadow); overflow: hidden; }
+  .modal-header { padding: 15px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-header h3 { margin: 0; font-size: 16px; }
+  .modal-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .modal-footer { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* Empty state */
+  .empty { text-align: center; padding: 40px 20px; color: var(--text-muted); }
+
+  /* Toast */
+  .toast-wrap { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 200; max-width: 380px; }
+  .toast { background: #1e293b; border: 1px solid var(--border); color: var(--text); padding: 11px 14px; border-radius: var(--radius-sm); box-shadow: var(--shadow); font-size: 13px; border-left: 3px solid var(--primary); }
+  .toast.ok { border-left-color: var(--emerald); }
+  .toast.err { border-left-color: var(--rose); }
+  .toast.warn { border-left-color: var(--amber); }
+
+  /* Spinner */
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.28); border-top-color: #fff; border-radius: 50%; animation: rot 0.7s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+          <path d="M16 16h5v5"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Docker 镜像更新管理器</h1>
+        <div class="brand-sub">
+          <span id="dockerStatusDot" class="dot"></span>
+          <span id="dockerStatusText">正在连接 Docker...</span>
+          <span>·</span>
+          <span id="nextRunText">定时任务加载中</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="btnRefresh" onclick="refreshAll()">刷新</button>
+      <button class="btn" id="btnPrune" onclick="confirmPrune()">清理悬空镜像</button>
+      <button class="btn" id="btnCheckAll" onclick="checkAll()">检查更新</button>
+      <button class="btn btn-primary" id="btnUpdateWatched" onclick="runWatchedUpdate()">立即更新已关注</button>
+    </div>
+  </header>
+
+  <div id="dockerErrBanner" class="banner err hidden"></div>
+  <div id="dryRunBanner" class="banner warn hidden">
+    <span>⚠️ 当前处于<strong>演练模式（Dry Run）</strong>，只会检查并模拟记录，不会真正重建容器或删除老镜像。</span>
+    <button class="btn btn-sm" onclick="switchTab('settings')">前往关闭</button>
+  </div>
+  <div id="busyBanner" class="banner info hidden">
+    <span><span class="spin" style="vertical-align:-2px;margin-right:8px;"></span>正在执行后台任务：<strong id="busyTaskName"></strong></span>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">容器总数 / 运行中</div>
+      <div class="stat-value" id="statContainers">-</div>
+      <div class="stat-sub" id="statPolicySub">策略：-</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">已关注容器</div>
+      <div class="stat-value cyan" id="statWatched">-</div>
+      <div class="stat-sub">仅对已关注项执行自动更新</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">发现新版本</div>
+      <div class="stat-value amber" id="statAvailable">-</div>
+      <div class="stat-sub">可一键更新并重建容器</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">累计更新成功</div>
+      <div class="stat-value emerald" id="statUpdates">-</div>
+      <div class="stat-sub" id="statFailuresSub">失败/回滚: 0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">已删除老镜像 / 释放空间</div>
+      <div class="stat-value" id="statReclaimed">-</div>
+      <div class="stat-sub" id="statDeletedSub">累计清理 0 个镜像</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="containers" onclick="switchTab('containers')">容器与镜像</button>
+    <button class="tab" data-tab="rules" onclick="switchTab('rules')">关注规则</button>
+    <button class="tab" data-tab="history" onclick="switchTab('history')">更新日志</button>
+    <button class="tab" data-tab="settings" onclick="switchTab('settings')">系统设置</button>
+  </div>
+
+  <!-- Tab: Containers -->
+  <section id="tab-containers">
+    <div class="toolbar">
+      <div class="filter-pills">
+        <button class="pill active" data-filter="all" onclick="setFilter('all')">全部</button>
+        <button class="pill" data-filter="watched" onclick="setFilter('watched')">已关注</button>
+        <button class="pill" data-filter="unwatched" onclick="setFilter('unwatched')">未关注</button>
+        <button class="pill" data-filter="update" onclick="setFilter('update')">有更新</button>
+        <button class="pill" data-filter="running" onclick="setFilter('running')">运行中</button>
+      </div>
+      <input type="text" id="containerSearch" class="search-input" placeholder="搜索容器名、镜像名或 Compose 项目..." oninput="renderContainers()">
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:72px;">关注</th>
+              <th>容器 / 部署方式</th>
+              <th>镜像 / 当前版本</th>
+              <th>状态</th>
+              <th>更新模式</th>
+              <th>检查结果</th>
+              <th style="width:210px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="containersTbody">
+            <tr><td colspan="7" class="empty">加载中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab: Rules -->
+  <section id="tab-rules" class="hidden">
+    <div class="form-section">
+      <h3>添加镜像匹配规则</h3>
+      <div class="rule-form">
+        <div class="field">
+          <label>镜像匹配模式（支持通配符 *）</label>
+          <input type="text" id="rulePattern" placeholder="例如：nginx:*、linuxserver/*、ghcr.io/user/*" oninput="debouncedPreviewRule()">
+        </div>
+        <div class="field">
+          <label>规则动作</label>
+          <select id="ruleAction">
+            <option value="watch">关注</option>
+            <option value="ignore">忽略</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>更新模式</label>
+          <select id="ruleMode">
+            <option value="auto">自动更新重建</option>
+            <option value="notify">仅检查通知</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>备注</label>
+          <input type="text" id="ruleNote" placeholder="可选说明">
+        </div>
+        <button class="btn btn-primary" onclick="addRule()">添加规则</button>
+      </div>
+      <div id="rulePreviewBox" class="preview-box">输入镜像模式后，可实时预览当前匹配的容器。忽略规则优先级高于关注规则；单容器手动配置优先级最高。</div>
+    </div>
+
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>启用</th>
+              <th>匹配模式</th>
+              <th>动作</th>
+              <th>更新模式</th>
+              <th>匹配容器数</th>
+              <th>备注</th>
+              <th style="width:100px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="rulesTbody">
+            <tr><td colspan="7" class="empty">暂无规则</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab: History -->
+  <section id="tab-history" class="hidden">
+    <div class="toolbar">
+      <div class="filter-pills">
+        <button class="pill active" data-hfilter="" onclick="setHistoryFilter('')">全部</button>
+        <button class="pill" data-hfilter="success" onclick="setHistoryFilter('success')">成功</button>
+        <button class="pill" data-hfilter="failed" onclick="setHistoryFilter('failed')">失败</button>
+        <button class="pill" data-hfilter="rolled_back" onclick="setHistoryFilter('rolled_back')">已回滚</button>
+        <button class="pill" data-hfilter="dry_run" onclick="setHistoryFilter('dry_run')">演练</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-sm" onclick="loadHistory()">刷新日志</button>
+        <button class="btn btn-sm btn-danger" onclick="confirmClearHistory()">清空日志</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:165px;">时间</th>
+              <th>容器 / 镜像</th>
+              <th>动作 / 来源</th>
+              <th>结果</th>
+              <th>老镜像 / 释放空间</th>
+              <th>耗时</th>
+              <th>详情</th>
+            </tr>
+          </thead>
+          <tbody id="historyTbody">
+            <tr><td colspan="7" class="empty">暂无记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab: Settings -->
+  <section id="tab-settings" class="hidden">
+    <div class="form-section">
+      <h3>关注策略与定时检查</h3>
+      <div class="form-grid">
+        <div class="field">
+          <label>默认关注策略</label>
+          <select id="set_watch_policy">
+            <option value="whitelist">白名单模式（仅关注手动选定或匹配规则的容器）</option>
+            <option value="blacklist">黑名单模式（默认关注全部，排除忽略的容器）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认更新模式</label>
+          <select id="set_default_mode">
+            <option value="auto">自动更新并重建容器</option>
+            <option value="notify">仅检查并发送通知</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>定时检查方式</label>
+          <select id="set_schedule_mode">
+            <option value="interval">按固定间隔</option>
+            <option value="daily">每天固定时间</option>
+            <option value="disabled">关闭自动检查</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>检查间隔（分钟）</label>
+          <input type="number" id="set_check_interval_minutes" min="0" step="5">
+          <span class="field-hint">设为 360 表示每 6 小时自动检查一次</span>
+        </div>
+        <div class="field">
+          <label>每日执行时间（本地时间）</label>
+          <input type="time" id="set_schedule_time">
+        </div>
+        <div class="field">
+          <label>容器重建策略</label>
+          <select id="set_recreate_strategy">
+            <option value="auto">自动（存在 Compose 文件时用 Compose，否则用 Docker API）</option>
+            <option value="api">始终使用 Docker API 重建（支持自动回滚）</option>
+            <option value="compose">始终使用 Docker Compose 重建</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>更新安全与镜像清理</h3>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>自动删除老镜像</strong>
+          <span>容器更新成功且没有其他容器引用老镜像时，自动删除旧镜像以释放磁盘空间</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_auto_delete_old_image"><span class="slider"></span></label>
+      </div>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>更新完成后清理悬空镜像（Dangling）</strong>
+          <span>每次定时任务结束时自动执行 image prune 清理无标签镜像层</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_prune_dangling_images"><span class="slider"></span></label>
+      </div>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>优先使用 Registry HEAD 快速检测</strong>
+          <span>只对比远端 digest，无更新时不浪费带宽拉取镜像</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_use_registry_check"><span class="slider"></span></label>
+      </div>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>跳过已固定 digest（@sha256）的镜像</strong>
+          <span>防止意外覆盖生产环境中锁死版本的容器</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_skip_pinned_digest"><span class="slider"></span></label>
+      </div>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>同时更新已停止的容器</strong>
+          <span>关闭时仅更新运行中的容器</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_update_stopped_containers"><span class="slider"></span></label>
+      </div>
+      <div class="check-row">
+        <div class="check-row-text">
+          <strong>演练模式（Dry Run）</strong>
+          <span>开启后仅模拟记录将要更新的容器，不执行拉取/重建/删除</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="set_dry_run"><span class="slider"></span></label>
+      </div>
+      <div class="form-grid" style="margin-top:16px;">
+        <div class="field">
+          <label>停止容器超时（秒）</label>
+          <input type="number" id="set_stop_timeout" min="0" max="300">
+        </div>
+        <div class="field">
+          <label>启动后稳定观察（秒）</label>
+          <input type="number" id="set_stability_wait_seconds" min="0" max="120">
+        </div>
+        <div class="field">
+          <label>健康检查超时（秒）</label>
+          <input type="number" id="set_healthcheck_timeout" min="0" max="600">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>消息通知（可选）</h3>
+      <div class="form-grid">
+        <div class="field">
+          <label>Webhook URL（通用 JSON POST）</label>
+          <input type="text" id="set_webhook_url" placeholder="https://...">
+        </div>
+        <div class="field">
+          <label>Bark 推送地址</label>
+          <input type="text" id="set_bark_url" placeholder="https://api.day.app/your_key">
+        </div>
+        <div class="field">
+          <label>Telegram Bot Token</label>
+          <input type="password" id="set_telegram_bot_token" placeholder="留空表示不修改或未启用">
+        </div>
+        <div class="field">
+          <label>Telegram Chat ID</label>
+          <input type="text" id="set_telegram_chat_id" placeholder="例如 123456789">
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:14px;">
+        <label><input type="checkbox" id="set_notify_on_available"> 发现新版本时通知</label>
+        <label><input type="checkbox" id="set_notify_on_success"> 更新成功时通知</label>
+        <label><input type="checkbox" id="set_notify_on_failure"> 更新失败/回滚时通知</label>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn btn-sm" onclick="testNotify()">发送测试通知</button>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3>Web 管理界面访问保护（可选）</h3>
+      <div class="form-grid">
+        <div class="field">
+          <label>用户名（留空仅验证密码）</label>
+          <input type="text" id="set_auth_username" placeholder="admin">
+        </div>
+        <div class="field">
+          <label>访问密码（留空不启用认证）</label>
+          <input type="password" id="set_auth_password" placeholder="设置后浏览器会弹出 Basic Auth 登录框">
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:10px;">
+      <button class="btn" onclick="loadSettings()">重置修改</button>
+      <button class="btn btn-primary" onclick="saveSettings()">保存设置</button>
+    </div>
+  </section>
+</div>
+
+<!-- Edit Container Modal -->
+<div id="editModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>容器关注设置</h3>
+      <button class="btn btn-sm" onclick="closeModal('editModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>容器名称</label>
+        <input type="text" id="edit_name" disabled>
+      </div>
+      <div class="check-row" style="padding-top:0;">
+        <div class="check-row-text">
+          <strong>关注此容器</strong>
+          <span>允许按所选模式自动检查或更新</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="edit_watched"><span class="slider"></span></label>
+      </div>
+      <div class="field">
+        <label>更新模式</label>
+        <select id="edit_mode">
+          <option value="auto">自动更新并重建容器</option>
+          <option value="notify">仅检查通知（不自动重建）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>重建策略</label>
+        <select id="edit_strategy">
+          <option value="auto">跟随系统 / 自动判断</option>
+          <option value="api">Docker API 重建（支持自动回滚）</option>
+          <option value="compose">Docker Compose 重建</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <input type="text" id="edit_note" placeholder="可选备注">
+      </div>
+      <div class="muted" id="edit_source_hint"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger btn-sm" style="margin-right:auto;" onclick="resetContainerOverride()">清除手动覆盖</button>
+      <button class="btn" onclick="closeModal('editModal')">取消</button>
+      <button class="btn btn-primary" onclick="saveContainerEdit()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div id="confirmModal" class="modal-backdrop hidden">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <h3 id="confirmTitle">确认操作</h3>
+      <button class="btn btn-sm" onclick="closeModal('confirmModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="confirmText"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('confirmModal')">取消</button>
+      <button class="btn btn-primary" id="confirmOkBtn">确认</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap" class="toast-wrap"></div>
+
+<script>
+const state = {
+  status: null,
+  containers: [],
+  rules: [],
+  history: [],
+  filter: 'all',
+  historyFilter: '',
+  previewTimer: null,
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function fmtBytes(bytes) {
+  let n = Number(bytes || 0);
+  if (!n) return '0 B';
+  const units = ['B','KB','MB','GB','TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return i === 0 ? `${Math.round(n)} B` : `${n.toFixed(1)} ${units[i]}`;
+}
+
+function fmtTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString('zh-CN', { hour12: false });
+}
+
+function toast(msg, type = 'info') {
+  const wrap = document.getElementById('toastWrap');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => { el.remove(); }, 4500);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  let data = null;
+  const text = await res.text();
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
+  if (!res.ok) {
+    throw new Error(data.error || `请求失败 (${res.status})`);
+  }
+  return data;
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  ['containers','rules','history','settings'].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
+  });
+  if (name === 'rules') loadRules();
+  if (name === 'history') loadHistory();
+  if (name === 'settings') loadSettings();
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add('hidden');
+}
+
+function askConfirm(title, text, onOk, btnLabel = '确认') {
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmText').textContent = text;
+  const btn = document.getElementById('confirmOkBtn');
+  btn.textContent = btnLabel;
+  btn.onclick = async () => {
+    closeModal('confirmModal');
+    await onOk();
+  };
+  document.getElementById('confirmModal').classList.remove('hidden');
+}
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    state.status = s;
+    const dot = document.getElementById('dockerStatusDot');
+    const txt = document.getElementById('dockerStatusText');
+    const errBanner = document.getElementById('dockerErrBanner');
+
+    if (s.busy) {
+      dot.className = 'dot busy';
+    } else if (s.docker_connected) {
+      dot.className = 'dot ok';
+    } else {
+      dot.className = 'dot err';
+    }
+
+    if (s.docker_connected) {
+      txt.textContent = `Docker ${s.docker_version || ''} 已连接`;
+      errBanner.classList.add('hidden');
+    } else {
+      txt.textContent = 'Docker 未连接';
+      errBanner.textContent = `无法连接 Docker 守护进程 (${s.docker_host})，请检查 /var/run/docker.sock 是否已挂载或服务是否运行。`;
+      errBanner.classList.remove('hidden');
+    }
+
+    const sched = s.scheduler;
+    const nextEl = document.getElementById('nextRunText');
+    if (sched && sched.schedule_mode !== 'disabled' && sched.next_run_at) {
+      nextEl.textContent = `下次检查: ${fmtTime(sched.next_run_at)}`;
+    } else {
+      nextEl.textContent = '自动检查已关闭';
+    }
+
+    document.getElementById('dryRunBanner').classList.toggle('hidden', !s.dry_run);
+    document.getElementById('busyBanner').classList.toggle('hidden', !s.busy);
+    if (s.busy) document.getElementById('busyTaskName').textContent = s.current_task || '运行中';
+
+    document.getElementById('statPolicySub').textContent =
+      `默认策略：${s.watch_policy === 'blacklist' ? '黑名单' : '白名单'}`;
+    if (s.stats) {
+      document.getElementById('statUpdates').textContent = s.stats.total_updates || 0;
+      document.getElementById('statFailuresSub').textContent = `失败/回滚: ${s.stats.total_failures || 0}`;
+      document.getElementById('statReclaimed').textContent = fmtBytes(s.stats.total_reclaimed_bytes || 0);
+      document.getElementById('statDeletedSub').textContent = `累计清理 ${s.stats.total_deleted_images || 0} 个镜像`;
+    }
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function loadContainers() {
+  try {
+    const data = await api('/api/containers');
+    state.containers = data.containers || [];
+    const total = state.containers.length;
+    const running = state.containers.filter(c => c.running).length;
+    const watched = state.containers.filter(c => c.watched).length;
+    const avail = state.containers.filter(c => c.update_available).length;
+    document.getElementById('statContainers').textContent = `${total} / ${running}`;
+    document.getElementById('statWatched').textContent = watched;
+    document.getElementById('statAvailable').textContent = avail;
+    renderContainers();
+  } catch (e) {
+    document.getElementById('containersTbody').innerHTML =
+      `<tr><td colspan="7" class="empty">加载容器失败：${esc(e.message)}</td></tr>`;
+  }
+}
+
+function setFilter(f) {
+  state.filter = f;
+  document.querySelectorAll('[data-filter]').forEach(p => p.classList.toggle('active', p.dataset.filter === f));
+  renderContainers();
+}
+
+function renderContainers() {
+  const q = (document.getElementById('containerSearch').value || '').trim().toLowerCase();
+  const rows = state.containers.filter(c => {
+    if (state.filter === 'watched' && !c.watched) return false;
+    if (state.filter === 'unwatched' && c.watched) return false;
+    if (state.filter === 'update' && !c.update_available) return false;
+    if (state.filter === 'running' && !c.running) return false;
+    if (q) {
+      const hay = `${c.name} ${c.image} ${(c.compose && c.compose.project) || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const tbody = document.getElementById('containersTbody');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">没有符合条件的容器</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(c => {
+    const srcLabel = c.watch_source === 'container' ? '手动' : (c.watch_source === 'rule' ? `规则:${c.matched_rule}` : '默认');
+    const modeBadge = c.watched
+      ? `<span class="badge ${c.mode === 'auto' ? 'badge-emerald' : 'badge-amber'}">${c.mode === 'auto' ? '自动更新' : '仅通知'}</span><div class="muted" style="margin-top:3px;">${esc(srcLabel)}</div>`
+      : `<span class="badge badge-slate">未关注</span>`;
+
+    let checkBadge = `<span class="muted">未检查</span>`;
+    if (c.update_available) {
+      checkBadge = `<span class="badge badge-amber">发现新版本</span>`;
+    } else if (c.last_check_status === 'up_to_date') {
+      checkBadge = `<span class="badge badge-emerald">已是最新</span>`;
+    } else if (c.last_check_status === 'skipped_pinned') {
+      checkBadge = `<span class="badge badge-slate">已锁定 digest</span>`;
+    } else if (c.last_check_status === 'unknown') {
+      checkBadge = `<span class="badge badge-slate" title="${esc(c.last_error || '')}">未知</span>`;
+    } else if (c.last_check_status === 'error') {
+      checkBadge = `<span class="badge badge-rose" title="${esc(c.last_error || '')}">检查失败</span>`;
+    }
+    if (c.last_checked_at) {
+      checkBadge += `<div class="muted" style="margin-top:3px;">${esc(fmtTime(c.last_checked_at))}</div>`;
+    }
+
+    const deployBadge = c.compose
+      ? `<span class="badge badge-cyan" title="${esc((c.compose.config_files || []).join('\n'))}">Compose: ${esc(c.compose.project)}</span>`
+      : `<span class="badge badge-slate">独立容器</span>`;
+    const selfBadge = c.is_self ? `<span class="badge badge-rose">自身(保护)</span>` : '';
+    const pinBadge = c.is_pinned ? `<span class="badge badge-slate">Digest固定</span>` : '';
+
+    const stateBadge = c.running
+      ? `<span class="badge badge-emerald">运行中</span>`
+      : `<span class="badge badge-slate">${esc(c.state || '已停止')}</span>`;
+
+    return `<tr>
+      <td>
+        <label class="switch">
+          <input type="checkbox" ${c.watched ? 'checked' : ''} ${c.is_self ? 'disabled' : ''}
+            onchange="toggleWatch('${esc(c.name)}', this.checked, '${esc(c.mode)}', '${esc(c.strategy)}')">
+          <span class="slider"></span>
+        </label>
+      </td>
+      <td>
+        <div class="cell-title">${esc(c.name)} ${selfBadge}</div>
+        <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${deployBadge} ${pinBadge}</div>
+      </td>
+      <td>
+        <div class="mono" style="word-break:break-all;">${esc(c.image)}</div>
+        <div class="muted mono" style="margin-top:2px;">ID: ${esc(c.short_image_id)} · ${fmtBytes(c.image_size)}</div>
+      </td>
+      <td>
+        ${stateBadge}
+        <div class="muted" style="margin-top:3px;">${esc(c.status)}</div>
+      </td>
+      <td>${modeBadge}</td>
+      <td>${checkBadge}</td>
+      <td>
+        <div class="actions-cell">
+          <button class="btn btn-sm" onclick="checkOne('${esc(c.name)}')">检查</button>
+          <button class="btn btn-sm ${c.update_available ? 'btn-success' : ''}" ${c.is_self ? 'disabled' : ''} onclick="confirmUpdateOne('${esc(c.name)}', '${esc(c.image)}')">更新</button>
+          <button class="btn btn-sm" ${c.is_self ? 'disabled' : ''} onclick="openEditModal('${esc(c.name)}')">配置</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function toggleWatch(name, watched, mode, strategy) {
+  try {
+    await api(`/api/containers/${encodeURIComponent(name)}/watch`, {
+      method: 'PUT',
+      body: JSON.stringify({ watched, mode, strategy }),
+    });
+    toast(`${watched ? '已关注' : '已取消关注'} ${name}`, 'ok');
+    await loadContainers();
+  } catch (e) {
+    toast(e.message, 'err');
+    await loadContainers();
+  }
+}
+
+function openEditModal(name) {
+  const c = state.containers.find(x => x.name === name);
+  if (!c) return;
+  document.getElementById('edit_name').value = c.name;
+  document.getElementById('edit_watched').checked = !!c.watched;
+  document.getElementById('edit_mode').value = c.mode || 'auto';
+  document.getElementById('edit_strategy').value = c.strategy || 'auto';
+  document.getElementById('edit_note').value = c.note || '';
+  const srcMap = { container: '当前为单容器手动配置', rule: `当前命中规则：${c.matched_rule}`, policy: '当前跟随系统默认策略' };
+  document.getElementById('edit_source_hint').textContent = srcMap[c.watch_source] || '';
+  document.getElementById('editModal').classList.remove('hidden');
+}
+
+async function saveContainerEdit() {
+  const name = document.getElementById('edit_name').value;
+  try {
+    await api(`/api/containers/${encodeURIComponent(name)}/watch`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        watched: document.getElementById('edit_watched').checked,
+        mode: document.getElementById('edit_mode').value,
+        strategy: document.getElementById('edit_strategy').value,
+        note: document.getElementById('edit_note').value.trim(),
+      }),
+    });
+    closeModal('editModal');
+    toast(`已保存 ${name} 的配置`, 'ok');
+    await loadContainers();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function resetContainerOverride() {
+  const name = document.getElementById('edit_name').value;
+  try {
+    await api(`/api/containers/${encodeURIComponent(name)}/watch`, { method: 'DELETE' });
+    closeModal('editModal');
+    toast(`已清除 ${name} 的手动覆盖`, 'ok');
+    await loadContainers();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function checkOne(name) {
+  toast(`正在检查 ${name}...`);
+  try {
+    const res = await api(`/api/containers/${encodeURIComponent(name)}/check`, {
+      method: 'POST',
+      body: JSON.stringify({ allow_pull_fallback: false }),
+    });
+    const r = (res.results && res.results[0]) || {};
+    toast(`${name}: ${r.message || r.status}`, r.update_available ? 'warn' : (r.status === 'error' ? 'err' : 'ok'));
+    await loadContainers();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function confirmUpdateOne(name, image) {
+  const dry = state.status && state.status.dry_run;
+  askConfirm(
+    dry ? '演练更新确认' : '更新容器确认',
+    dry
+      ? `将对容器 ${name}（${image}）执行演练更新，不会实际改动容器。`
+      : `将拉取最新镜像 ${image}，停止并重建容器 ${name}（失败会自动回滚），成功后按设置清理老镜像。是否继续？`,
+    async () => {
+      toast(`正在更新 ${name}...`);
+      try {
+        const res = await api(`/api/containers/${encodeURIComponent(name)}/update`, {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        const t = (res.status === 'success' || res.status === 'up_to_date' || res.status === 'dry_run') ? 'ok' : 'err';
+        toast(`${name}: ${res.message}`, t);
+        await refreshAll();
+      } catch (e) {
+        toast(e.message, 'err');
+      }
+    },
+    dry ? '执行演练' : '立即更新'
+  );
+}
+
+async function checkAll() {
+  const btn = document.getElementById('btnCheckAll');
+  btn.disabled = true;
+  try {
+    toast('正在检查所有容器的镜像更新...');
+    const res = await api('/api/check', { method: 'POST', body: JSON.stringify({ only_watched: false }) });
+    toast(`检查完成：共 ${res.checked} 个容器，发现 ${res.updates_available} 个更新`, res.updates_available > 0 ? 'warn' : 'ok');
+    await refreshAll();
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function runWatchedUpdate() {
+  askConfirm(
+    '批量更新已关注容器',
+    '将检查所有已关注的容器：对“自动更新”模式的容器拉取最新镜像、重建并清理老镜像；对“仅通知”模式的容器仅发送提醒。是否继续？',
+    async () => {
+      const btn = document.getElementById('btnUpdateWatched');
+      btn.disabled = true;
+      try {
+        toast('正在检查并更新已关注的容器...');
+        const res = await api('/api/update', { method: 'POST', body: JSON.stringify({}) });
+        toast(`完成：处理 ${res.processed} 个，成功 ${res.updated} 个，失败/回滚 ${res.failed} 个`, res.failed > 0 ? 'err' : 'ok');
+        await refreshAll();
+      } catch (e) {
+        toast(e.message, 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    },
+    '开始执行'
+  );
+}
+
+function confirmPrune() {
+  askConfirm(
+    '清理悬空镜像',
+    '将执行 Docker dangling image prune，删除所有未被容器引用且无标签的镜像层。不会影响正在使用或有标签的镜像。',
+    async () => {
+      try {
+        const res = await api('/api/images/prune', { method: 'POST', body: '{}' });
+        toast(res.message, res.status === 'success' ? 'ok' : 'err');
+        await refreshAll();
+      } catch (e) {
+        toast(e.message, 'err');
+      }
+    },
+    '立即清理'
+  );
+}
+
+// ── Rules ──
+async function loadRules() {
+  try {
+    const data = await api('/api/rules');
+    state.rules = data.rules || [];
+    const tbody = document.getElementById('rulesTbody');
+    if (!state.rules.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">暂无匹配规则。你也可以直接在“容器与镜像”页逐个开关关注。</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = state.rules.map(r => `<tr>
+      <td>
+        <label class="switch">
+          <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleRule(${r.id}, this.checked)">
+          <span class="slider"></span>
+        </label>
+      </td>
+      <td class="mono">${esc(r.pattern)}</td>
+      <td><span class="badge ${r.action === 'watch' ? 'badge-emerald' : 'badge-rose'}">${r.action === 'watch' ? '关注' : '忽略'}</span></td>
+      <td><span class="badge ${r.mode === 'auto' ? 'badge-cyan' : 'badge-amber'}">${r.mode === 'auto' ? '自动更新' : '仅通知'}</span></td>
+      <td>${r.match_count ?? 0} 个容器</td>
+      <td class="muted">${esc(r.note || '-')}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="deleteRule(${r.id})">删除</button></td>
+    </tr>`).join('');
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function debouncedPreviewRule() {
+  clearTimeout(state.previewTimer);
+  state.previewTimer = setTimeout(async () => {
+    const pattern = (document.getElementById('rulePattern').value || '').trim();
+    const box = document.getElementById('rulePreviewBox');
+    if (!pattern) {
+      box.textContent = '输入镜像模式后，可实时预览当前匹配的容器。忽略规则优先级高于关注规则；单容器手动配置优先级最高。';
+      return;
+    }
+    try {
+      const res = await api('/api/rules/preview', { method: 'POST', body: JSON.stringify({ pattern }) });
+      if (!res.matches.length) {
+        box.textContent = `当前没有容器匹配 "${pattern}"（未来新建匹配的容器会自动生效）。`;
+      } else {
+        box.innerHTML = `匹配到 <strong>${res.matches.length}</strong> 个容器：` +
+          res.matches.map(m => `<span class="badge badge-cyan mono" style="margin:2px;">${esc(m.name)} (${esc(m.image)})</span>`).join(' ');
+      }
+    } catch (e) {
+      box.textContent = e.message;
+    }
+  }, 250);
+}
+
+async function addRule() {
+  const pattern = (document.getElementById('rulePattern').value || '').trim();
+  if (!pattern) { toast('请输入镜像匹配规则', 'warn'); return; }
+  try {
+    await api('/api/rules', {
+      method: 'POST',
+      body: JSON.stringify({
+        pattern,
+        action: document.getElementById('ruleAction').value,
+        mode: document.getElementById('ruleMode').value,
+        note: document.getElementById('ruleNote').value.trim(),
+      }),
+    });
+    document.getElementById('rulePattern').value = '';
+    document.getElementById('ruleNote').value = '';
+    debouncedPreviewRule();
+    toast('已添加匹配规则', 'ok');
+    await Promise.all([loadRules(), loadContainers()]);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function toggleRule(id, enabled) {
+  try {
+    await api(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
+    toast(enabled ? '已启用规则' : '已禁用规则', 'ok');
+    await Promise.all([loadRules(), loadContainers()]);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function deleteRule(id) {
+  try {
+    await api(`/api/rules/${id}`, { method: 'DELETE' });
+    toast('已删除规则', 'ok');
+    await Promise.all([loadRules(), loadContainers()]);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+// ── History ──
+function setHistoryFilter(s) {
+  state.historyFilter = s;
+  document.querySelectorAll('[data-hfilter]').forEach(p => p.classList.toggle('active', p.dataset.hfilter === s));
+  loadHistory();
+}
+
+async function loadHistory() {
+  try {
+    const q = state.historyFilter ? `?status=${encodeURIComponent(state.historyFilter)}&limit=200` : '?limit=200';
+    const data = await api(`/api/history${q}`);
+    state.history = data.history || [];
+    const tbody = document.getElementById('historyTbody');
+    if (!state.history.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">暂无历史记录</td></tr>`;
+      return;
+    }
+    const statusMap = {
+      success: ['成功', 'badge-emerald'],
+      failed: ['失败', 'badge-rose'],
+      rolled_back: ['已回滚', 'badge-amber'],
+      dry_run: ['演练', 'badge-cyan'],
+      skipped: ['跳过', 'badge-slate'],
+    };
+    const shortId = id => id ? id.replace('sha256:', '').slice(0, 12) : '';
+    tbody.innerHTML = state.history.map(h => {
+      const [label, cls] = statusMap[h.status] || [h.status, 'badge-slate'];
+      const imgChange = (h.old_image_id && h.new_image_id)
+        ? `<div class="mono muted">${esc(shortId(h.old_image_id))} → ${esc(shortId(h.new_image_id))}</div>` : '';
+      const delInfo = h.deleted_old_image
+        ? `<span class="badge badge-emerald">已删老镜像</span>` + (h.reclaimed_bytes ? `<div class="muted" style="margin-top:2px;">释放 ${fmtBytes(h.reclaimed_bytes)}</div>` : '')
+        : `<span class="muted">-</span>`;
+      return `<tr>
+        <td class="muted">${esc(fmtTime(h.timestamp))}</td>
+        <td>
+          <div style="font-weight:600;">${esc(h.container_name || '系统任务')}</div>
+          <div class="mono muted">${esc(h.image_ref || '')}</div>
+          ${imgChange}
+        </td>
+        <td><span class="badge badge-slate">${esc(h.action)}</span><div class="muted" style="margin-top:2px;">${esc(h.trigger_source)}</div></td>
+        <td><span class="badge ${cls}">${esc(label)}</span></td>
+        <td>${delInfo}</td>
+        <td class="muted">${h.duration_ms ? `${(h.duration_ms / 1000).toFixed(1)}s` : '-'}</td>
+        <td style="max-width:340px;word-break:break-word;">${esc(h.message)}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function confirmClearHistory() {
+  askConfirm('清空更新日志', '确定要清空所有历史更新记录吗？此操作不可恢复。', async () => {
+    try {
+      await api('/api/history', { method: 'DELETE' });
+      toast('已清空历史记录', 'ok');
+      await Promise.all([loadHistory(), loadStatus()]);
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }, '确认清空');
+}
+
+// ── Settings ──
+const SETTING_BOOLS = [
+  'auto_delete_old_image', 'prune_dangling_images', 'use_registry_check',
+  'skip_pinned_digest', 'update_stopped_containers', 'dry_run',
+  'notify_on_available', 'notify_on_success', 'notify_on_failure'
+];
+const SETTING_NUMS = [
+  'check_interval_minutes', 'stop_timeout', 'stability_wait_seconds', 'healthcheck_timeout'
+];
+const SETTING_STRS = [
+  'watch_policy', 'default_mode', 'schedule_mode', 'schedule_time', 'recreate_strategy',
+  'webhook_url', 'bark_url', 'telegram_bot_token', 'telegram_chat_id',
+  'auth_username', 'auth_password'
+];
+
+async function loadSettings() {
+  try {
+    const s = await api('/api/settings');
+    SETTING_BOOLS.forEach(k => { const el = document.getElementById(`set_${k}`); if (el) el.checked = !!s[k]; });
+    SETTING_NUMS.forEach(k => { const el = document.getElementById(`set_${k}`); if (el) el.value = s[k] ?? 0; });
+    SETTING_STRS.forEach(k => { const el = document.getElementById(`set_${k}`); if (el) el.value = s[k] ?? ''; });
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function saveSettings() {
+  const payload = {};
+  SETTING_BOOLS.forEach(k => payload[k] = document.getElementById(`set_${k}`).checked);
+  SETTING_NUMS.forEach(k => payload[k] = Number(document.getElementById(`set_${k}`).value || 0));
+  SETTING_STRS.forEach(k => payload[k] = document.getElementById(`set_${k}`).value.trim());
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+    toast('设置已保存并立即生效', 'ok');
+    await refreshAll();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function testNotify() {
+  try {
+    const res = await api('/api/notify/test', { method: 'POST', body: '{}' });
+    const parts = Object.entries(res.results || {}).map(([k, v]) => `${k}: ${v}`);
+    const hasErr = Object.values(res.results || {}).some(v => v !== 'ok');
+    toast(`测试结果 -> ${parts.join('，')}`, hasErr ? 'warn' : 'ok');
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function refreshAll() {
+  await Promise.all([loadStatus(), loadContainers()]);
+}
+
+refreshAll();
+setInterval(loadStatus, 10000);
+</script>
+</body>
+</html>

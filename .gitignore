@@ -1,0 +1,24 @@
+# Runtime data and SQLite databases
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.*
+*.token
+.github_token
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
